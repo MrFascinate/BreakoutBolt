@@ -790,7 +790,7 @@ export class Game3D {
   }
 
   /**
-   * Every 60s (30s in the late game), agents block two lanes and leave one open.
+   * Every 60s (30s in the late game), a protest line blocks two lanes and leaves one open.
    * The open lane must actually be clear, or the roadblock would be a wall.
    * Returns false (try again later) when no lane is clear.
    */
@@ -799,7 +799,9 @@ export class Game3D {
     if (clear.length === 0) return false;
     const openLane = clear[Math.floor(Math.random() * clear.length)];
     for (const lane of [0, 1, 2].filter((l) => l !== openLane)) {
-      if (!this.laneOccupied(lane, SPAWN_Z, 3)) this.spawnEnemy(OBSTACLE_CONFIGS['agent'], lane, SPAWN_Z);
+      if (this.laneOccupied(lane, SPAWN_Z, 3)) continue;
+      const e = this.spawnEnemy(OBSTACLE_CONFIGS['protester'], lane, SPAWN_Z);
+      if (e) e.zigzagAt = null; // roadblock protesters hold their lane so the open lane stays open
     }
     this.globalCooldown = GLOBAL_SPAWN_COOLDOWN;
     return true;
