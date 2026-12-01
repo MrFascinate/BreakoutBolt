@@ -25,7 +25,7 @@ const ui = {
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.95;
 app.prepend(renderer.domElement);
 
 const world = new World(renderer);
@@ -309,6 +309,28 @@ function resize(): void {
 window.addEventListener('resize', resize);
 resize();
 
+// Adaptive quality: if the first seconds of play average under ~40 fps, drop the
+// cast shadows; if that isn't enough, also render at a lower resolution.
+let qualityStep = 0;
+let sampled = 0;
+let sampledMs = 0;
+function watchFrameRate(delta: number): void {
+  if (qualityStep >= 2) return;
+  sampled++;
+  sampledMs += delta;
+  if (sampled < 90) return;
+  const avg = sampledMs / sampled;
+  sampled = 0;
+  sampledMs = 0;
+  if (avg < 25) return;
+  qualityStep++;
+  if (qualityStep === 1) world.setShadows(false);
+  else {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    resize();
+  }
+}
+
 const lookAt = new THREE.Vector3();
 let lastFrame = performance.now();
 
@@ -318,6 +340,7 @@ function frame(now: number): void {
   lastFrame = now;
 
   if (state === 'playing') {
+    watchFrameRate(delta);
     if (now < slowMoUntil) delta *= 0.3;
     world.scroll(game.update(delta));
     updateHud();

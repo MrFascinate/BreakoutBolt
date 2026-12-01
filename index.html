@@ -10,7 +10,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
-    body { font-family: 'Arial Black', Arial, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
+    body { font-family: 'Lilita One', 'Arial Black', Arial, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
 
     /* Same portrait column as the 2D game (max 480px wide) */
     #app { position: relative; width: 100%; max-width: 480px; height: 100%; margin: 0 auto; overflow: hidden; background: #0d0d1a; touch-action: none; }
@@ -30,7 +30,7 @@
     .btn {
       position: absolute; left: 50%; transform: translate(-50%, -50%);
       height: 50px; border-radius: 14px; border: 3px solid rgba(255,255,255,0.8);
-      font: 24px 'Arial Black', Arial, sans-serif; color: #fff; cursor: pointer;
+      font: 24px 'Lilita One', 'Arial Black', Arial, sans-serif; color: #fff; cursor: pointer;
       --o:2px;
       transition: background 0.12s, filter 0.12s;
     }
@@ -62,7 +62,7 @@
     #distance { left: 16px; top: 6px; font-size: 14px; color: #d4a574; }
     #lives { left: 50%; transform: translateX(-50%); top: 4px; font-size: 18px; color: #ffff00; letter-spacing: 3px; }
     #score { right: 16px; top: 6px; font-size: 14px; color: #fff; }
-    #level { left: 50%; transform: translateX(-50%); top: 28px; font: 16px 'Arial Black', Arial; color: #ff6b35; --o:1.5px; }
+    #level { left: 50%; transform: translateX(-50%); top: 28px; font: 16px 'Lilita One', 'Arial Black', Arial; color: #ff6b35; --o:1.5px; }
     #pauseBtn { position: absolute; right: 12px; top: 22px; font-size: 22px; background: none; border: 0; color: #fff; cursor: pointer; pointer-events: auto; }
     #toast { top: 70px; font-size: 20px; color: #ffdd00; opacity: 0; }
     #toast.show { animation: toast 0.9s ease-out forwards; }
@@ -87,7 +87,7 @@
     #chargeFill.od { background: linear-gradient(90deg, #2fb8ff, #c9f3ff); box-shadow: 0 0 12px #59d8ff; animation: odPulse 0.2s infinite alternate; }
     @keyframes odPulse { from { opacity: 0.7; } to { opacity: 1; } }
     #powers { position: absolute; top: 62px; left: 10px; display: flex; gap: 6px; }
-    .pw { font: 12px 'Arial Black', Arial; padding: 3px 8px; border-radius: 10px; background: rgba(0,0,0,0.55); border: 1.5px solid; color: #fff; --o: 1px; }
+    .pw { font: 12px 'Lilita One', 'Arial Black', Arial; padding: 3px 8px; border-radius: 10px; background: rgba(0,0,0,0.55); border: 1.5px solid; color: #fff; --o: 1px; }
     #powerToast { top: 27%; font-size: 34px; color: #59d8ff; --o: 4px; opacity: 0; }
     #powerToast.show { animation: levelUp 1.4s forwards; }
     #hint { top: 40%; font-size: 15px; line-height: 1.6; color: #fff; --o: 2px; opacity: 0; }
@@ -105,8 +105,8 @@
     .mute { position: absolute; background: none; border: 0; color: #fff; cursor: pointer; pointer-events: auto; font-size: 18px; }
 
     /* Game over */
-    #gameover { background: url('characters/Game Over.png') center / 100% 100% no-repeat; }
-    #gameover::before { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,0.45); }
+    #gameover { background: #664d47 url('characters/GameOver.jpg') center top / 100% auto no-repeat; }
+    #gameover::before { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,0.18); }
     #goTitle { top: 15%; font-size: 42px; color: #ff4444; --o:3px; }
     #goTitle.pop { animation: pop 0.5s cubic-bezier(.34,1.56,.64,1) both; }
     @keyframes pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.5); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
