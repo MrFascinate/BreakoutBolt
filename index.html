@@ -40,10 +40,9 @@
     .pulse { animation: pulse 0.8s ease-in-out infinite alternate; }
 
     /* Title */
-    #title { background: url('characters/Intro.png') center / 100% 100% no-repeat; }
-    .title-word { font-family: 'Courier New', 'Lucida Console', monospace; font-weight: bold; color: #0066ff; --o:4px; }
-    @keyframes float { from { transform: translateY(0); } to { transform: translateY(-6px); } }
-    #titleWords { position: absolute; inset: 0; animation: float 1.2s ease-in-out infinite alternate; }
+    /* Title art has the logo baked in. Pinned to the top at full width (no stretching);
+       on taller screens the road colour continues below it. */
+    #title { background: #3e2f37 url('characters/Title.jpg') center top / 100% auto no-repeat; }
 
     /* HUD */
     #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
@@ -136,12 +135,8 @@
     </div>
 
     <div id="title" class="screen">
-      <div id="titleWords">
-        <div class="abs title-word" style="top:7%;font-size:42px;letter-spacing:10px">BREAKOUT</div>
-        <div class="abs title-word" style="top:13%;font-size:56px;letter-spacing:16px">BOLT</div>
-      </div>
-      <div id="titleBest" class="abs stroke" style="top:42%;font-size:16px;--o:1.5px"></div>
-      <button id="startBtn" class="btn green pulse" style="top:78%;width:min(55%,220px)">START</button>
+      <div id="titleBest" class="abs stroke" style="top:76%;font-size:17px;--o:1.5px"></div>
+      <button id="startBtn" class="btn green pulse" style="top:84%;width:min(55%,220px)">START</button>
       <button id="muteBtnTitle" class="mute" style="right:12px;top:12px;font-size:22px" aria-label="Mute">&#128266;</button>
     </div>
 

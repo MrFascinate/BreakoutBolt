@@ -9,8 +9,8 @@ export const OBSTACLE_CONFIGS: Record<string, ObstacleConfig> = {
     height: 70,
     collisionWidthRatio: 0.6,
     collisionHeightRatio: 1.0,
-    canJump: false,
-    canSlide: false,
+    canJump: true,
+    canSlide: true,
     canLaneChange: true,
     speed: 0,
     zigzag: false,
@@ -32,13 +32,13 @@ export const OBSTACLE_CONFIGS: Record<string, ObstacleConfig> = {
   protester: {
     type: 'protester',
     spawnWeight: 15,
-    color: 0xcc44ff,       // Bright purple
+    color: 0xcc44ff,       // Bright purple — the sign blocks jumps: must change lanes
     width: 45,
     height: 60,
     collisionWidthRatio: 0.5,
     collisionHeightRatio: 1.0,
-    canJump: true,
-    canSlide: true,
+    canJump: false,
+    canSlide: false,
     canLaneChange: true,
     speed: 0,
     zigzag: true,
