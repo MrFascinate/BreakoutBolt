@@ -1,72 +1,30 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ObstacleType } from '../config/Constants';
+import { STOP_MOTION_STEP, castShadows, clay, foil } from './Clay';
 
-// All characters are built from primitives with a toon material and an
-// inverted-hull black outline, to match the thick-lined cartoon art style.
-
-const toonGradient = (() => {
-  const data = new Uint8Array([90, 170, 255]);
-  const tex = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.needsUpdate = true;
-  return tex;
-})();
+// All characters are built from primitives in matte clay (see Clay.ts), to
+// match the handmade stop-motion look of the title art.
 
 const matCache = new Map<string, THREE.Material>();
-
-export function toon(color: number): THREE.MeshToonMaterial {
-  const key = `toon-${color}`;
-  if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshToonMaterial({ color, gradientMap: toonGradient }));
-  }
-  return matCache.get(key) as THREE.MeshToonMaterial;
-}
-
-function metal(color: number, roughness = 0.28): THREE.MeshStandardMaterial {
-  const key = `metal-${color}-${roughness}`;
-  if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness }));
-  }
-  return matCache.get(key) as THREE.MeshStandardMaterial;
-}
 
 function glow(color: number): THREE.MeshBasicMaterial {
   const key = `glow-${color}`;
   if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshBasicMaterial({ color }));
+    matCache.set(key, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
   }
   return matCache.get(key) as THREE.MeshBasicMaterial;
 }
 
-/** Outline thickness is pushed along vertex normals, so it stays even on scaled-down parts. */
-export function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
-  const key = `outline-${thickness}`;
-  if (!matCache.has(key)) {
-    const m = new THREE.MeshBasicMaterial({ color: 0x111118, side: THREE.BackSide });
-    m.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `vec3 transformed = position + normal * ${thickness.toFixed(3)};`
-      );
-    };
-    m.customProgramCacheKey = () => key;
-    matCache.set(key, m);
-  }
-  return matCache.get(key) as THREE.MeshBasicMaterial;
-}
-
-/** A mesh plus its outline shell, grouped so callers can position them together. */
+/** A mesh in its own group, so callers can position and scale it. */
 function part(
   geom: THREE.BufferGeometry,
   mat: THREE.Material,
   pos: [number, number, number] = [0, 0, 0],
-  outline = 0.025
+  _unused = 0
 ): THREE.Group {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(geom, mat));
-  if (outline > 0) g.add(new THREE.Mesh(geom, outlineMaterial(outline)));
   g.position.set(...pos);
   return g;
 }
@@ -84,7 +42,7 @@ const capsule = (r: number, len: number) => cached(`cap${r},${len}`, () => new T
 const cyl = (rt: number, rb: number, h: number, seg = 18) =>
   cached(`cyl${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
 
-/** Soft dark disc under a character — cheaper than real shadow maps on mobile. */
+/** Faint contact shadow under a character; the key light adds the real cast shadow. */
 let shadowMat: THREE.MeshBasicMaterial | null = null;
 export function blobShadow(radius: number): THREE.Mesh {
   if (!shadowMat) {
@@ -92,7 +50,7 @@ export function blobShadow(radius: number): THREE.Mesh {
     canvas.width = canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
     const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+    grad.addColorStop(0, 'rgba(0,0,0,0.3)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
@@ -102,6 +60,23 @@ export function blobShadow(radius: number): THREE.Mesh {
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.02;
   return mesh;
+}
+
+let glowTex: THREE.CanvasTexture | null = null;
+function glowTexture(): THREE.CanvasTexture {
+  if (!glowTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.3, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    glowTex = new THREE.CanvasTexture(c);
+  }
+  return glowTex;
 }
 
 /** Shared rig: limb pivots that the run cycle swings. */
@@ -133,17 +108,18 @@ export function animateRun(rig: Rig, t: number, cadence: number, swing = 0.85): 
 // ---------------------------------------------------------------- Bolt
 
 /**
- * Bolt: chrome barrel head with riveted panels, ear cans, glowing bulb antenna,
+ * Bolt: foil-wrapped barrel head with riveted panels, ear cans, glowing bulb antenna,
  * small body. Faces -Z (up the road); the +Z side is the back the chase camera sees.
  */
-export function buildBolt(): Rig & { bulb: THREE.Mesh } {
+export function buildBolt(): Rig & { bulb: THREE.Mesh; bulbLight: THREE.PointLight } {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const chrome = metal(0xc9ced6);
-  const darkMetal = metal(0x4a4f58, 0.45);
-  const rivet = metal(0x8a9099, 0.35);
+  // Crinkled foil over dark clay joints. 'bolt' variants are private so hit tints don't leak.
+  const chrome = foil(0x9ea3ab, 'bolt');
+  const darkMetal = clay(0x34363c, 'bolt');
+  const rivet = foil(0x7c828a, 'bolt');
 
   // Torso
   body.add(part(box(0.72, 0.62, 0.5, 0.12), chrome, [0, 0.95, 0]));
@@ -187,11 +163,11 @@ export function buildBolt(): Rig & { bulb: THREE.Mesh } {
   const bulb = new THREE.Mesh(sphere(0.16), glow(0xffd84a));
   bulb.position.set(0, 0.86, 0);
   head.add(bulb);
-  head.add(part(sphere(0.16), glow(0xffd84a), [0, 0.86, 0], 0.02));
-  const halo = new THREE.Mesh(
-    sphere(0.28),
-    new THREE.MeshBasicMaterial({ color: 0xffe680, transparent: true, opacity: 0.25, depthWrite: false })
+  // Soft warm bloom around the lit bulb
+  const halo = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb648, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })
   );
+  halo.scale.setScalar(1.25);
   halo.position.copy(bulb.position);
   head.add(halo);
 
@@ -220,11 +196,18 @@ export function buildBolt(): Rig & { bulb: THREE.Mesh } {
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
 
+  // The bulb is a real little light: it warms Bolt's head and pools on the road
+  const bulbLight = new THREE.PointLight(0xffc860, 16, 10, 1.6);
+  bulbLight.position.copy(bulb.position);
+  head.add(bulbLight);
+
+  castShadows(root);
+  bulb.castShadow = false;
   root.add(blobShadow(0.75));
 
   return {
     root, body, leftArm, rightArm, leftLeg, rightLeg,
-    fixedArms: { left: false, right: false }, phase: 0, bulb,
+    fixedArms: { left: false, right: false }, phase: 0, bulb, bulbLight,
   };
 }
 
@@ -246,46 +229,46 @@ function buildHuman(look: HumanLook): Rig & { head: THREE.Group; torso: THREE.Gr
   root.add(body);
   body.rotation.x = 0.12; // lean into the run
 
-  const torso = part(box(0.78, 0.86, 0.42, 0.12), toon(look.shirt), [0, 1.5, 0]);
+  const torso = part(box(0.78, 0.86, 0.42, 0.12), clay(look.shirt), [0, 1.5, 0]);
   body.add(torso);
 
   const head = new THREE.Group();
   head.position.set(0, 2.2, 0.02);
   body.add(head);
-  head.add(part(sphere(0.3), toon(look.skin)));
-  const hair = part(sphere(0.32), toon(look.hair), [0, 0.08, -0.04]);
+  head.add(part(sphere(0.3), clay(look.skin)));
+  const hair = part(sphere(0.32), clay(look.hair), [0, 0.08, -0.04]);
   hair.scale.set(1, 0.75, 1);
   head.add(hair);
   for (const side of [-1, 1]) {
-    head.add(part(sphere(0.06), toon(look.skin), [side * 0.29, -0.02, 0], 0.015)); // ears
+    head.add(part(sphere(0.06), clay(look.skin), [side * 0.29, -0.02, 0], 0.015)); // ears
   }
   // Simple face: eyes + angry brows (they're chasing you)
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(sphere(0.045), toon(0x1a1a1a));
+    const eye = new THREE.Mesh(sphere(0.045), clay(0x1a1a1a));
     eye.position.set(side * 0.11, 0.0, 0.27);
     head.add(eye);
-    const brow = new THREE.Mesh(box(0.12, 0.03, 0.03, 0.01), toon(look.hair));
+    const brow = new THREE.Mesh(box(0.12, 0.03, 0.03, 0.01), clay(look.hair));
     brow.position.set(side * 0.11, 0.08, 0.28);
     brow.rotation.z = side * 0.35;
     head.add(brow);
   }
-  const mouth = new THREE.Mesh(box(0.12, 0.025, 0.02, 0.01), toon(0x5a1f1f));
+  const mouth = new THREE.Mesh(box(0.12, 0.025, 0.02, 0.01), clay(0x5a1f1f));
   mouth.position.set(0, -0.14, 0.28);
   head.add(mouth);
 
   const makeArm = (side: number) => {
     const arm = new THREE.Group();
     arm.position.set(side * 0.5, 1.82, 0);
-    arm.add(part(capsule(0.12, 0.42), toon(look.sleeves), [0, -0.3, 0]));
-    arm.add(part(sphere(0.11), toon(look.skin), [0, -0.66, 0]));
+    arm.add(part(capsule(0.12, 0.42), clay(look.sleeves), [0, -0.3, 0]));
+    arm.add(part(sphere(0.11), clay(look.skin), [0, -0.66, 0]));
     body.add(arm);
     return arm;
   };
   const makeLeg = (side: number) => {
     const leg = new THREE.Group();
     leg.position.set(side * 0.2, 1.08, 0);
-    leg.add(part(capsule(0.14, 0.62), toon(look.pants), [0, -0.46, 0]));
-    leg.add(part(box(0.26, 0.16, 0.42, 0.06), toon(look.shoes), [0, -0.96, 0.08]));
+    leg.add(part(capsule(0.14, 0.62), clay(look.pants), [0, -0.46, 0]));
+    leg.add(part(box(0.26, 0.16, 0.42, 0.06), clay(look.shoes), [0, -0.96, 0.08]));
     body.add(leg);
     return leg;
   };
@@ -295,6 +278,7 @@ function buildHuman(look: HumanLook): Rig & { head: THREE.Group; torso: THREE.Gr
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
 
+  castShadows(root);
   root.add(blobShadow(0.8));
 
   return {
@@ -309,12 +293,12 @@ function buildAgent(): Rig {
     skin: 0xe0a77a, hair: 0x4a2a14, shirt: 0x1d1f26, sleeves: 0x1d1f26, pants: 0x1d1f26, shoes: 0x0d0d0d,
   });
   const front = 0.215;
-  rig.torso.add(part(box(0.24, 0.8, 0.02, 0.01), toon(0xf2f2f2), [0, 0.02, front], 0));
-  rig.torso.add(part(box(0.08, 0.5, 0.02, 0.01), toon(0xb3202a), [0, 0.0, front + 0.012], 0));
+  rig.torso.add(part(box(0.24, 0.8, 0.02, 0.01), clay(0xf2f2f2), [0, 0.02, front], 0));
+  rig.torso.add(part(box(0.08, 0.5, 0.02, 0.01), clay(0xb3202a), [0, 0.0, front + 0.012], 0));
   const glasses = buildSunglasses();
   glasses.position.set(0, 0.02, 0.27);
   rig.head.add(glasses);
-  rig.head.add(part(capsule(0.02, 0.1), toon(0x222222), [0.3, -0.12, 0.02], 0)); // earpiece wire
+  rig.head.add(part(capsule(0.02, 0.1), clay(0x222222), [0.3, -0.12, 0.02], 0)); // earpiece wire
   return rig;
 }
 
@@ -322,21 +306,23 @@ function buildAgent(): Rig {
 // Shared by the coded enemies and the downloaded character models.
 
 export function buildSunglasses(width = 0.44): THREE.Group {
-  return part(box(width, width * 0.23, 0.06, 0.03), toon(0x0a0a0a), [0, 0, 0], 0.012);
+  return part(box(width, width * 0.23, 0.06, 0.03), clay(0x0a0a0a), [0, 0, 0], 0.012);
 }
 
 export function buildTie(length = 0.5): THREE.Group {
-  return part(box(0.09, length, 0.03, 0.012), toon(0xb3202a), [0, 0, 0], 0.01);
+  return part(box(0.09, length, 0.03, 0.012), clay(0xb3202a), [0, 0, 0], 0.01);
 }
 
 /** Shoulder-mounted news camera, lens pointing +Z, with a red recording light. */
 export function buildNewsCamera(): THREE.Group {
+  // Cardboard-box camera with a toilet-roll lens, like the one on the title set
   const cam = new THREE.Group();
-  cam.add(part(box(0.32, 0.36, 0.7, 0.06), toon(0x1c1c1f)));
-  const lens = part(cyl(0.13, 0.15, 0.3), toon(0x2a2a2e), [0, 0.02, 0.48]);
+  cam.add(part(box(0.32, 0.36, 0.7, 0.03), clay(0xb98f58)));
+  cam.add(part(box(0.2, 0.1, 0.3, 0.02), clay(0xcaa26a), [0, 0.23, -0.05]));
+  const lens = part(cyl(0.13, 0.15, 0.3), clay(0x8a6a40), [0, 0.02, 0.48]);
   lens.rotation.x = Math.PI / 2;
   cam.add(lens);
-  const glass = new THREE.Mesh(cyl(0.1, 0.1, 0.02), metal(0x5aa0ff, 0.1));
+  const glass = new THREE.Mesh(cyl(0.1, 0.1, 0.02), clay(0x22242a));
   glass.rotation.x = Math.PI / 2;
   glass.position.set(0, 0.02, 0.64);
   cam.add(glass);
@@ -350,11 +336,11 @@ export function buildNewsCamera(): THREE.Group {
 export function buildSign(poleLength = 1.3): THREE.Group {
   sharedSignTex ??= signTexture();
   const sign = new THREE.Group();
-  sign.add(part(cyl(0.035, 0.035, poleLength, 8), toon(0x7a5230), [0, poleLength / 2, 0], 0.012));
-  sign.add(part(box(1.0, 0.62, 0.05, 0.02), toon(0xc99a5b), [0, poleLength + 0.15, 0]));
+  sign.add(part(cyl(0.035, 0.035, poleLength, 8), clay(0x7a5230), [0, poleLength / 2, 0], 0.012));
+  sign.add(part(box(1.0, 0.62, 0.05, 0.02), clay(0xc99a5b), [0, poleLength + 0.15, 0]));
   const face = new THREE.Mesh(
     cached('signFace', () => new THREE.PlaneGeometry(0.96, 0.58)),
-    new THREE.MeshBasicMaterial({ map: sharedSignTex })
+    new THREE.MeshLambertMaterial({ map: sharedSignTex })
   );
   face.position.set(0, poleLength + 0.15, 0.03);
   sign.add(face);
@@ -368,7 +354,7 @@ function buildCameraman(): Rig {
   });
   // Vest panels
   for (const side of [-1, 1]) {
-    rig.torso.add(part(box(0.22, 0.7, 0.04, 0.02), toon(0xb59a6a), [side * 0.22, -0.04, 0.21], 0.015));
+    rig.torso.add(part(box(0.22, 0.7, 0.04, 0.02), clay(0xb59a6a), [side * 0.22, -0.04, 0.21], 0.015));
   }
   // Camera on the right shoulder; right arm raised to steady it
   const cam = buildNewsCamera();
@@ -377,7 +363,7 @@ function buildCameraman(): Rig {
   rig.rightArm.rotation.set(-2.4, 0, 0.25);
   rig.fixedArms.right = true;
   // Shoulder bag on the left hip
-  rig.body.add(part(box(0.3, 0.26, 0.14, 0.05), toon(0x6b5a40), [-0.45, 1.12, 0.05]));
+  rig.body.add(part(box(0.3, 0.26, 0.14, 0.05), clay(0x6b5a40), [-0.45, 1.12, 0.05]));
   return rig;
 }
 
@@ -415,7 +401,7 @@ function buildProtester(): Rig {
     skin: 0xe8b088, hair: 0x7a3b16, shirt: 0xd8402e, sleeves: 0xb88a52, pants: 0x34507e, shoes: 0x2b2b2b,
   });
   for (const side of [-1, 1]) {
-    rig.torso.add(part(box(0.2, 0.84, 0.05, 0.02), toon(0xb88a52), [side * 0.29, 0, 0.2], 0.015));
+    rig.torso.add(part(box(0.2, 0.84, 0.05, 0.02), clay(0xb88a52), [side * 0.29, 0, 0.2], 0.015));
   }
   // Sign held overhead in the raised left hand. The arm is flipped to point up,
   // so the sign group is counter-rotated to stay upright.
@@ -451,7 +437,7 @@ export function buildCodedEnemy(type: ObstacleType): EnemyView {
     root: rig.root,
     animate(dt, rate) {
       t += dt;
-      animateRun(rig, t, 2.2 * rate);
+      animateRun(rig, Math.floor(t / STOP_MOTION_STEP) * STOP_MOTION_STEP, 2.2 * rate);
     },
   };
 }

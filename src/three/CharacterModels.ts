@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ObstacleType } from '../config/Constants';
-import { EnemyView, blobShadow, buildNewsCamera, buildSign, buildSunglasses, buildTie, outlineMaterial, toon } from './Models';
+import { STOP_MOTION_STEP, castShadows, clay } from './Clay';
+import { EnemyView, blobShadow, buildNewsCamera, buildSign, buildSunglasses, buildTie } from './Models';
 
 // Enemy characters from Quaternius's CC0 character pack (public/models).
 // Each file holds one rigged character plus its animations; we recolor the
@@ -10,7 +11,6 @@ import { EnemyView, blobShadow, buildNewsCamera, buildSign, buildSunglasses, bui
 
 /** The pack's characters are ~3.3 units tall; this brings them to ~2.5 like the coded ones. */
 const MODEL_SCALE = 0.76;
-const OUTLINE = 0.03; // in model units, before MODEL_SCALE
 
 interface CharacterSpec {
   file: string;
@@ -78,13 +78,13 @@ export async function loadCharacterModels(): Promise<void> {
       const gltf = await loader.loadAsync(spec.file);
       const clip = gltf.animations.find((a) => a.name === spec.clip);
       if (!clip) throw new Error(`${spec.file} has no ${spec.clip} animation`);
-      // Swap the pack's PBR materials for flat toon ones in the same (or recolored) colors
+      // Swap the pack's PBR materials for clay ones in the same (or recolored) colors
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const swap = (m: THREE.Material) => {
           const src = m as THREE.MeshStandardMaterial;
-          return toon(spec.colors[src.name] ?? src.color.getHex());
+          return clay(spec.colors[src.name] ?? src.color.getHex());
         };
         mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
       });
@@ -98,25 +98,17 @@ export function hasCharacterModels(): boolean {
   return templates !== null;
 }
 
-/** A new animated instance of a loaded character, with props and outlines. */
+/** A new animated instance of a loaded character, with its props. */
 export function createCharacterEnemy(type: ObstacleType): EnemyView {
   if (!templates) throw new Error('Character models not loaded');
   const t = templates[type];
   const model = SkeletonUtils.clone(t.scene) as THREE.Group;
   model.scale.setScalar(MODEL_SCALE);
 
-  // Inverted-hull outline for each skinned mesh, sharing its skeleton
-  const skinned: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh);
+    // Bind-pose bounds don't cover the running pose
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false;
   });
-  for (const mesh of skinned) {
-    mesh.frustumCulled = false; // bind-pose bounds don't cover the running pose
-    const outline = new THREE.SkinnedMesh(mesh.geometry, outlineMaterial(OUTLINE));
-    outline.bind(mesh.skeleton, mesh.bindMatrix);
-    outline.frustumCulled = false;
-    mesh.parent!.add(outline);
-  }
 
   t.spec.props((name) => {
     const bone = model.getObjectByName(name);
@@ -126,6 +118,7 @@ export function createCharacterEnemy(type: ObstacleType): EnemyView {
 
   const root = new THREE.Group();
   root.add(model);
+  castShadows(root);
   root.add(blobShadow(0.8));
 
   const mixer = new THREE.AnimationMixer(model);
@@ -133,10 +126,18 @@ export function createCharacterEnemy(type: ObstacleType): EnemyView {
   action.play();
   mixer.setTime(Math.random() * t.clip.duration); // crowds shouldn't run in lockstep
 
+  // Stop-motion: the pose only advances every 1/12 s, like a puppet shot on twos
+  let pending = 0;
+  let hold = Math.random() * STOP_MOTION_STEP;
   return {
     root,
     animate(dt, rate) {
-      mixer.update(dt * rate);
+      pending += dt * rate;
+      hold += dt;
+      if (hold < STOP_MOTION_STEP) return;
+      hold %= STOP_MOTION_STEP;
+      mixer.update(pending);
+      pending = 0;
     },
   };
 }
