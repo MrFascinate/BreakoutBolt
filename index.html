@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Breakout Bolt</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
@@ -40,9 +43,17 @@
     .pulse { animation: pulse 0.8s ease-in-out infinite alternate; }
 
     /* Title */
-    /* Title art has the logo baked in. Pinned to the top at full width (no stretching);
-       on taller screens the road colour continues below it. */
-    #title { background: #3e2f37 url('characters/Title.jpg') center top / 100% auto no-repeat; }
+    /* Title art (claymation set) is pinned to the top at full width (no stretching);
+       on taller screens the felt-road colour continues below it. */
+    #title { background: #65524e url('characters/Title.jpg') center top / 100% auto no-repeat; }
+    /* Logo set in a real font, styled like a chunky clay/cardboard cut-out */
+    #logo { position: absolute; left: 0; right: 0; top: 4.5%; text-align: center; font-family: 'Lilita One', 'Arial Black', sans-serif;
+      color: #ffe9a8; line-height: 0.92; transform: rotate(-3deg); animation: float 1.6s ease-in-out infinite alternate; }
+    #logo span { display: block; --o: 0px; text-shadow: 0 2px 0 #5a3a22, 0 4px 0 #5a3a22, 0 6px 0 #4a2e1a, 0 10px 14px rgba(0,0,0,0.35);
+      -webkit-text-stroke: 2px #4a2e1a; }
+    #logo .l1 { font-size: min(15vw, 72px); letter-spacing: 2px; }
+    #logo .l2 { font-size: min(27vw, 128px); color: #ffd23f; letter-spacing: 4px; }
+    @keyframes float { from { transform: rotate(-3deg) translateY(0); } to { transform: rotate(-3deg) translateY(-5px); } }
 
     /* HUD */
     #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
@@ -135,8 +146,9 @@
     </div>
 
     <div id="title" class="screen">
-      <div id="titleBest" class="abs stroke" style="top:76%;font-size:17px;--o:1.5px"></div>
-      <button id="startBtn" class="btn green pulse" style="top:84%;width:min(55%,220px)">START</button>
+      <div id="logo" aria-label="Breakout Bolt"><span class="l1">BREAKOUT</span><span class="l2">BOLT</span></div>
+      <div id="titleBest" class="abs stroke" style="top:86.5%;font-size:17px;--o:1.5px"></div>
+      <button id="startBtn" class="btn green pulse" style="top:93%;width:min(55%,220px)">START</button>
       <button id="muteBtnTitle" class="mute" style="right:12px;top:12px;font-size:22px" aria-label="Mute">&#128266;</button>
     </div>
 
