@@ -313,7 +313,10 @@ export function buildTie(length = 0.5): THREE.Group {
   return part(box(0.09, length, 0.03, 0.012), clay(0xb3202a), [0, 0, 0], 0.01);
 }
 
-/** Shoulder-mounted news camera, lens pointing +Z, with a red recording light. */
+/**
+ * Shoulder-mounted news camera, lens pointing +Z, with a red recording light.
+ * The handle is on its -X side, which is the right-hand side of someone carrying it.
+ */
 export function buildNewsCamera(): THREE.Group {
   // Cardboard-box camera with a toilet-roll lens, like the one on the title set
   const cam = new THREE.Group();
@@ -329,6 +332,12 @@ export function buildNewsCamera(): THREE.Group {
   const tally = new THREE.Mesh(sphere(0.035), glow(0xff2a2a));
   tally.position.set(0.1, 0.2, 0.2);
   cam.add(tally);
+  // Side handle for the operator's hand. `userData.grip` marks where the fist goes.
+  cam.add(part(box(0.07, 0.12, 0.3, 0.03), clay(0x3a2c1c), [-0.19, -0.05, 0.14]));
+  const grip = new THREE.Object3D();
+  grip.position.set(-0.27, -0.07, 0.14);
+  cam.add(grip);
+  cam.userData.grip = grip;
   return cam;
 }
 
