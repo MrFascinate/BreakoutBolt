@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { CONSTANTS } from '../config/Constants';
-import { getHighScore, saveHighScore } from '../utils/HighScore';
+import { getHighScore, saveHighScore, setHighScoreKey } from '../utils/HighScore';
 import { Game3D, GameEvents } from './Game3D';
 import { createCharacterEnemy, loadCharacterModels } from './CharacterModels';
 import { buildCodedEnemy } from './Models';
 import { sfx } from './Sfx';
+import { currentTheme } from './Theme';
 import { World } from './World';
 
 type State = 'title' | 'playing' | 'paused' | 'over';
+
+const theme = currentTheme();
+setHighScoreKey(`${theme.storage}-highscore`);
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const app = $('app');
@@ -28,7 +32,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 app.prepend(renderer.domElement);
 
-const world = new World(renderer);
+const world = new World(renderer, theme.set);
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
 const CAM_POS = new THREE.Vector3(0, 4.4, 5.6);
 const CAM_LOOK = new THREE.Vector3(0, -0.9, -14.4);
@@ -42,7 +46,7 @@ let slowMoUntil = 0;
 let state: State = 'title';
 let starting = false;
 
-const HINT_KEY = 'breakout-bolt-hint-runs';
+const HINT_KEY = `${theme.storage}-hint-runs`;
 const POWER_TEXT = { shield: ['SHIELD!', '#59c8ff'], magnet: ['MAGNET!', '#ff6b6b'], battery: ['+1 LIFE', '#5dff8a'], overdrive: ['OVERDRIVE!', '#7fe6ff'] };
 
 function shake(ms: number, amount: number): void {
@@ -103,12 +107,13 @@ let game!: Game3D;
 const startBtn = $<HTMLButtonElement>('startBtn');
 startBtn.disabled = true;
 startBtn.textContent = 'LOADING…';
-const ready = loadCharacterModels()
-  .then(() => { game = new Game3D(world.scene, events, createCharacterEnemy); })
-  .catch((err) => {
-    console.warn('Character models failed to load; using coded enemies.', err);
-    game = new Game3D(world.scene, events, buildCodedEnemy);
-  })
+const ready = theme.loadHero()
+  .then(() => loadCharacterModels(theme.cast)
+    .then(() => { game = new Game3D(world.scene, events, createCharacterEnemy, theme.createHero()); })
+    .catch((err) => {
+      console.warn('Character models failed to load; using coded enemies.', err);
+      game = new Game3D(world.scene, events, buildCodedEnemy, theme.createHero());
+    }))
   .then(() => {
     startBtn.disabled = false;
     startBtn.textContent = 'START';
@@ -170,8 +175,9 @@ function showHint(): void {
   try { localStorage.setItem(HINT_KEY, String(runs + 1)); } catch { /* storage unavailable */ }
   const touch = window.matchMedia('(pointer: coarse)').matches;
   restartAnim(ui.hint);
-  ui.hint.innerHTML = (touch ? 'SWIPE ↑ JUMP  •  ↓ SLIDE' : '↑ JUMP  •  ↓ SLIDE  •  ← → MOVE') +
-    '<br><span style="color:#ff8a80">SIGN HOLDERS CAN’T BE JUMPED!</span>';
+  const { up, down, warning } = theme.hint;
+  ui.hint.innerHTML = (touch ? `SWIPE ↑ ${up}  •  ↓ ${down}` : `↑ ${up}  •  ↓ ${down}  •  ← → MOVE`) +
+    `<br><span style="color:#ff8a80">${warning}</span>`;
 }
 
 function togglePause(): void {

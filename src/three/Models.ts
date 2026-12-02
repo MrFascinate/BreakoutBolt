@@ -347,6 +347,73 @@ export function buildSign(poleLength = 1.3): THREE.Group {
   return sign;
 }
 
+/** Lab safety goggles: a strap with two round tinted lenses. */
+export function buildGoggles(width = 0.8): THREE.Group {
+  const g = new THREE.Group();
+  g.add(part(box(width, width * 0.2, 0.05, 0.02), clay(0x2b2b30)));
+  for (const side of [-1, 1]) {
+    const rim = part(cyl(width * 0.2, width * 0.2, 0.09, 16), clay(0xf0f0ea), [side * width * 0.24, 0, 0.03]);
+    rim.rotation.x = Math.PI / 2;
+    g.add(rim);
+    const lens = part(cyl(width * 0.15, width * 0.15, 0.1, 16), clay(0x48c7e8), [side * width * 0.24, 0, 0.035]);
+    lens.rotation.x = Math.PI / 2;
+    g.add(lens);
+  }
+  return g;
+}
+
+/**
+ * Butterfly net on a long pole: the pole starts at the origin, the hoop sits on
+ * top facing +Z with the mesh bag trailing behind. Tall enough that nothing
+ * flies over it.
+ */
+export function buildNet(poleLength = 2.0): THREE.Group {
+  const net = new THREE.Group();
+  net.add(part(cyl(0.035, 0.035, poleLength, 8), clay(0x9a6a3c), [0, poleLength / 2, 0]));
+  const hoopY = poleLength + 0.42;
+  const hoop = new THREE.Mesh(cached('netHoop', () => new THREE.TorusGeometry(0.44, 0.035, 8, 28)), clay(0xd8d8d0));
+  hoop.position.set(0, hoopY, 0);
+  net.add(hoop);
+  // Bag: an open cone of white string, drawn as a wire mesh
+  const bagGeom = cached('netBag', () => {
+    const cone = new THREE.ConeGeometry(0.43, 0.9, 12, 4, true);
+    cone.rotateX(-Math.PI / 2); // open end toward +Z, tip trailing back
+    cone.translate(0, 0, -0.45);
+    return cone;
+  });
+  netMat ??= new THREE.MeshBasicMaterial({ color: 0xf4f1e6, wireframe: true, transparent: true, opacity: 0.85 });
+  const bag = new THREE.Mesh(bagGeom, netMat);
+  bag.position.set(0, hoopY, 0);
+  net.add(bag);
+  return net;
+}
+let netMat: THREE.MeshBasicMaterial | null = null;
+
+/** Yellow "FBI" letters for the front of an agent's jacket. */
+export function buildFbiPatch(width = 0.62): THREE.Mesh {
+  fbiTex ??= (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#1b2a4a';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#ffd21f';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 104px Arial Black, Arial';
+    ctx.fillText('FBI', 128, 70);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  })();
+  return new THREE.Mesh(
+    cached(`fbi${width}`, () => new THREE.PlaneGeometry(width, width / 2)),
+    new THREE.MeshLambertMaterial({ map: fbiTex })
+  );
+}
+let fbiTex: THREE.CanvasTexture | null = null;
+
 /** News cameraman: blue polo, khaki vest, big shoulder-mounted camera aimed at Bolt. */
 function buildCameraman(): Rig {
   const rig = buildHuman({

@@ -4,7 +4,8 @@ import { OBSTACLE_CONFIGS } from '../config/ObstacleData';
 import { ScoreManager } from '../systems/ScoreManager';
 import { STOP_MOTION_STEP } from './Clay';
 import { Sparks } from './Effects';
-import { EnemyView, animateRun, buildBolt } from './Models';
+import { Hero, LampState, createBoltHero } from './Hero';
+import { EnemyView } from './Models';
 import { PowerKind, buildEnergyBolt, buildMagnetRing, buildPowerUp, buildShieldBubble } from './Pickups';
 import { LANE_SPACING, LANE_X } from './World';
 
@@ -31,7 +32,6 @@ const OVERTIME_SPEED_BOOST = 0.2; // up to +20% over MAX_SPEED
 const OVERTIME_GAP_CUT = 0.3; // spawn gaps up to 30% shorter
 const OVERTIME_PAIR_CHANCE = 0.45; // chance a spawn comes with a partner in another lane
 const OVERTIME_PATROL_CUT = 0.5; // roadblocks up to twice as often
-const BULB_LIGHT = 16; // candela; enough to pool warm light on the road around Bolt
 const POOL_PER_TYPE = 8;
 const TYPES: ObstacleType[] = ['agent', 'cameraman', 'protester'];
 
@@ -122,10 +122,8 @@ interface Pickup {
 }
 
 export class Game3D {
-  private bolt = buildBolt();
-  /** Bolt's own lit materials (foil and clay), tinted via `emissive` when hit or in Overdrive. */
-  private boltMetals: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
-  private bulbMat: THREE.MeshBasicMaterial;
+  /** The playable character (Bolt by default; see Hero.ts). */
+  private bolt: Hero;
   private enemies: Enemy[] = [];
   private score = new ScoreManager();
   readonly sparks: Sparks;
@@ -174,18 +172,11 @@ export class Game3D {
   constructor(
     private scene: THREE.Scene,
     private events: GameEvents,
-    makeEnemy: (type: ObstacleType) => EnemyView
+    makeEnemy: (type: ObstacleType) => EnemyView,
+    hero: Hero = createBoltHero()
   ) {
+    this.bolt = hero;
     scene.add(this.bolt.root);
-    // Give the bulb its own material so its color can show Bolt's state
-    const sharedBulb = this.bolt.bulb.material as THREE.MeshBasicMaterial;
-    this.bulbMat = sharedBulb.clone();
-    this.bolt.root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.material === sharedBulb) mesh.material = this.bulbMat;
-      const m = mesh.material;
-      if ((m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshLambertMaterial) && !this.boltMetals.includes(m)) this.boltMetals.push(m);
-    });
     this.bolt.root.add(this.shieldBubble, this.magnetRing);
 
     for (const type of TYPES) {
@@ -244,9 +235,7 @@ export class Game3D {
     root.position.set(LANE_X[1], 0, PLAYER_Z);
     root.rotation.set(0, 0, 0);
     root.visible = true;
-    this.bolt.body.rotation.set(0, 0, 0);
-    this.bolt.body.position.set(0, 0, 0);
-    this.bolt.body.scale.set(1, 1, 1);
+    this.bolt.reset();
     this.setBoltTint(0x000000);
 
     this.events.livesChanged(this.lives);
@@ -362,12 +351,13 @@ export class Game3D {
       const k = Math.min((this.time - this.laneTween.start) / CONSTANTS.LANE_SWITCH_DURATION, 1);
       const eased = 1 - (1 - k) * (1 - k); // Power2 out, as in the 2D tween
       root.position.x = this.laneTween.from + (this.laneTween.to - this.laneTween.from) * eased;
-      lean = -this.laneTween.dir * 0.22 * (1 - k);
+      lean = -this.laneTween.dir * 0.22 * (1 - k) * this.bolt.leanScale;
       if (k >= 1) this.laneTween = null;
     }
+    const overdrive = !this.over && this.isOverdrive();
+    this.bolt.tick(dt, overdrive);
     if (this.over) return;
 
-    const overdrive = this.isOverdrive();
     // Stop-motion: the run cycle advances smoothly but Bolt only takes a new pose
     // every 1/12 s. Cadence is capped so fast running still gets 3+ poses a stride.
     this.runCycle += dt * Math.min((2.6 + this.getSpeedRatio() * 1.6) * (overdrive ? 1.4 : 1), 3.8);
@@ -376,7 +366,7 @@ export class Game3D {
       this.poseHold %= STOP_MOTION_STEP;
       this.poseCycle = this.runCycle;
     }
-    animateRun(this.bolt, this.poseCycle, 1, 0.95);
+    this.bolt.pose(this.poseCycle);
     body.rotation.z += lean; // after the run cycle, which also sets the body roll
 
     // Jump arc with tucked legs
@@ -389,12 +379,12 @@ export class Game3D {
           this.jumpQueued = false;
           this.jump();
         }
-        this.sparks.burst(this.tmp.set(root.position.x, 0.1, PLAYER_Z), { count: 10, color: 0xbbbbbb, speed: 3, up: 1, life: 0.35 });
+        if (this.bolt.touchesGround) {
+          this.sparks.burst(this.tmp.set(root.position.x, 0.1, PLAYER_Z), { count: 10, color: 0xbbbbbb, speed: 3, up: 1, life: 0.35 });
+        }
       } else {
         root.position.y = 4 * JUMP_HEIGHT * k * (1 - k);
-        this.bolt.leftLeg.rotation.x = -0.9;
-        this.bolt.rightLeg.rotation.x = 0.5;
-        this.bolt.leftArm.rotation.x = this.bolt.rightArm.rotation.x = -2.4;
+        this.bolt.jumpPose(k);
       }
     }
 
@@ -403,16 +393,11 @@ export class Game3D {
       const k = (this.time - this.slideStart) / SLIDE_MS;
       if (k >= 1) {
         this.slideStart = null;
-        body.rotation.x = 0;
-        body.scale.set(1, 1, 1);
+        this.bolt.slidePose(0);
       } else {
         const ease = Math.sin(Math.min(k * 4, 1) * Math.PI / 2) * (k > 0.8 ? (1 - k) / 0.2 : 1);
-        // Cartoon crouch: squash down and lean back slightly (a full lean-back
-        // tips the big head into the camera)
-        body.rotation.x = 0.3 * ease;
-        body.scale.set(1 + 0.12 * ease, 1 - 0.45 * ease, 1 + 0.12 * ease);
-        body.position.y = 0;
-        if (Math.random() < 0.7) {
+        this.bolt.slidePose(ease);
+        if (this.bolt.touchesGround && Math.random() < 0.7) {
           this.sparks.burst(this.tmp.set(root.position.x + (Math.random() - 0.5) * 0.5, 0.1, PLAYER_Z + 0.4),
             { count: 2, color: 0xffb340, speed: 2.5, up: 2, life: 0.3 });
         }
@@ -430,15 +415,10 @@ export class Game3D {
       this.setBoltTint(0x000000);
     }
 
-    // Bulb color shows Bolt's state
+    // The hero's lamp shows his state
     const pulse = 0.85 + Math.sin(this.time / 90) * 0.15;
-    if (overdrive) this.bulbMat.color.setHex(0xffffff);
-    else if (this.shield) this.bulbMat.color.setHex(0x59c8ff);
-    else if (this.lives === 1) this.bulbMat.color.setHex(Math.floor(this.time / 220) % 2 ? 0xff3030 : 0x801010);
-    else this.bulbMat.color.setHex(0xffd84a);
-    this.bolt.bulb.scale.setScalar(pulse * (overdrive ? 1.35 : 1));
-    this.bolt.bulbLight.color.copy(this.bulbMat.color);
-    this.bolt.bulbLight.intensity = BULB_LIGHT * pulse * (overdrive ? 1.8 : 1);
+    const lamp: LampState = overdrive ? 'overdrive' : this.shield ? 'shield' : this.lives === 1 ? 'danger' : 'normal';
+    this.bolt.setLamp(lamp, this.time, pulse);
 
     // Invincibility blinks Bolt like the 2D alpha flash (not during Overdrive)
     root.visible = overdrive || this.time >= this.invincibleUntil || Math.floor(this.time / 150) % 2 === 0;
@@ -463,7 +443,7 @@ export class Game3D {
   }
 
   private setBoltTint(hex: number): void {
-    for (const m of this.boltMetals) m.emissive.setHex(hex);
+    this.bolt.setTint(hex);
   }
 
   private isInvincible(): boolean {
@@ -492,8 +472,7 @@ export class Game3D {
       this.over = true;
       this.deathStart = this.time;
       this.jumpStart = this.slideStart = null;
-      this.bolt.body.rotation.x = 0;
-      this.bolt.body.scale.set(1, 1, 1);
+      this.bolt.slidePose(0);
       this.bolt.root.visible = true;
       this.shieldBubble.visible = this.magnetRing.visible = false;
     }
@@ -502,9 +481,7 @@ export class Game3D {
   /** Bolt topples forward during the same 800ms pause the 2D game had before Game Over. */
   private animateDeath(): void {
     const k = Math.min((this.time - this.deathStart) / 500, 1);
-    this.bolt.root.rotation.x = -k * k * 1.45;
-    this.bolt.root.position.y = Math.sin(k * Math.PI) * 0.4;
-    this.bulbMat.color.setHex(Math.floor(this.time / 120) % 2 ? 0x552222 : 0x111111);
+    this.bolt.deathPose(k, this.time);
     if (!this.overSent && this.time - this.deathStart >= 800) {
       this.overSent = true;
       this.events.gameOver({ score: this.getScore(), distance: this.getDistance(), level: this.level });
