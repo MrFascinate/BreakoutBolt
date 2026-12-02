@@ -16,8 +16,27 @@ const CURB_WIDTH = 0.42;
 const CURB_HEIGHT = 0.26;
 const FLUTE = 0.5; // world units per corrugation tile
 const CURB_TOP_TILE = 4;
-const SKY = 0x6592c5; // top of the painted backdrop
-const HAZE = 0x72875d; // the backdrop's foreground hills; distant ground fades into it
+/** The parts of the set that change between games: the painted backdrop and its lighting mood. */
+export interface SetLook {
+  /** Painted backdrop image (21:9), relative to the page. */
+  backdrop: string;
+  /** Top-of-painting colour, continued on the "studio wall" above and beside it. */
+  sky: number;
+  /** Bottom-of-painting colour; distant ground fades into it. */
+  haze: number;
+  /** How far up the painting (0..1 from its bottom edge) the set's ground meets it. */
+  horizon: number;
+  /** Painting height in world units; smaller shows more of the wall-colour sky above it. */
+  height: number;
+  /** Sky fill and key lamp colours. */
+  fill: number;
+  key: number;
+}
+
+/** Breakout Bolt: mountains and green hills in daylight. */
+export const MOUNTAIN_SET: SetLook = {
+  backdrop: 'characters/Backdrop.jpg', sky: 0x6592c5, haze: 0x72875d, horizon: 0.2, height: 150, fill: 0xd4e0ff, key: 0xffdcae,
+};
 
 function roadTexture(): THREE.CanvasTexture {
   const size = 512;
@@ -115,25 +134,25 @@ function cardboardTexture(): THREE.CanvasTexture {
 }
 
 /** Painted scenery flat, curved around the far end of the set. It follows the camera. */
-function backdrop(): THREE.Group {
+function backdrop(look: SetLook): THREE.Group {
   const g = new THREE.Group();
   // Flat "studio wall" colour above and beside the painting, matched to its sky
   const wall = new THREE.Mesh(
     new THREE.SphereGeometry(420, 16, 8),
-    new THREE.MeshBasicMaterial({ color: SKY, side: THREE.BackSide, fog: false, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: look.sky, side: THREE.BackSide, fog: false, depthWrite: false })
   );
   wall.renderOrder = -2;
   g.add(wall);
 
-  const tex = new THREE.TextureLoader().load('characters/Backdrop.jpg');
+  const tex = new THREE.TextureLoader().load(look.backdrop);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const R = 220, H = 150, half = (H * (2688 / 1152)) / R / 2;
+  const R = 220, H = look.height, half = (H * (2688 / 1152)) / R / 2;
   const painting = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R, H, 48, 1, true, Math.PI - half, half * 2),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
-  // The set's ground meets the painting part-way down its green foreground hills
-  painting.position.y = H / 2 - H * 0.2;
+  // The set's ground meets the painting part-way up its foreground
+  painting.position.y = H / 2 - H * look.horizon;
   painting.renderOrder = -1;
   g.add(painting);
   return g;
@@ -219,7 +238,7 @@ function fencePost(): THREE.Object3D {
 
 export class World {
   readonly scene = new THREE.Scene();
-  private backdrop = backdrop();
+  private backdrop: THREE.Group;
   private roadTex = roadTexture();
   private grassTex = grassTexture();
   private curbTop = cardboardTexture();
@@ -229,9 +248,10 @@ export class World {
   private props: THREE.Object3D[] = [];
   private key!: THREE.DirectionalLight;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, look: SetLook = MOUNTAIN_SET) {
     const scene = this.scene;
-    scene.fog = new THREE.Fog(HAZE, 38, 150);
+    this.backdrop = backdrop(look);
+    scene.fog = new THREE.Fog(look.haze, 38, 150);
     scene.add(this.backdrop);
 
     renderer.shadowMap.enabled = true;
@@ -243,8 +263,8 @@ export class World {
     scene.environmentIntensity = 0.3;
 
     // Tabletop lighting: one warm key lamp from the front-left, soft cool fill
-    scene.add(new THREE.HemisphereLight(0xd4e0ff, 0x8a9468, 2.0));
-    const key = new THREE.DirectionalLight(0xffdcae, 2.5);
+    scene.add(new THREE.HemisphereLight(look.fill, 0x8a9468, 2.0));
+    const key = new THREE.DirectionalLight(look.key, 2.5);
     key.position.set(-8, 13, 7);
     key.target.position.set(0, 0, -14);
     key.castShadow = true;

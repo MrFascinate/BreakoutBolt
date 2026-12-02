@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" data-game="scifly">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sci-Fly Skedaddle</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+    body { font-family: 'Lilita One', 'Arial Black', Arial, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
+
+    /* Same portrait column as the 2D game (max 480px wide) */
+    #app { position: relative; width: 100%; max-width: 480px; height: 100%; margin: 0 auto; overflow: hidden; background: #0d0d1a; touch-action: none; }
+    #app canvas { display: block; position: absolute; inset: 0; }
+
+    /* Outline via text-shadow (works in every browser, unlike text-stroke ordering) */
+    #app * {
+      --n: calc(var(--o, 0px) * -1); --d: calc(var(--o, 0px) * 0.7); --nd: calc(var(--o, 0px) * -0.7);
+      text-shadow: var(--o, 0px) 0 #000, var(--n) 0 #000, 0 var(--o, 0px) #000, 0 var(--n) #000,
+        var(--d) var(--d) #000, var(--nd) var(--d) #000, var(--d) var(--nd) #000, var(--nd) var(--nd) #000;
+    }
+    .screen { position: absolute; inset: 0; z-index: 20; }
+    .hidden { display: none !important; }
+    .stroke { --o:2px; }
+    .abs { position: absolute; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; text-align: center; }
+
+    .btn {
+      position: absolute; left: 50%; transform: translate(-50%, -50%);
+      height: 50px; border-radius: 14px; border: 3px solid rgba(255,255,255,0.8);
+      font: 24px 'Lilita One', 'Arial Black', Arial, sans-serif; color: #fff; cursor: pointer;
+      --o:2px;
+      transition: background 0.12s, filter 0.12s;
+    }
+    .btn.green { background: #00cc44; }
+    .btn.green:hover { background: #00ff55; border-color: #fff; }
+    .btn.slate { background: #444466; color: #ccc; font-size: 20px; border-color: rgba(255,255,255,0.5); --o:1.5px; }
+    .btn.slate:hover { background: #555588; border-color: rgba(255,255,255,0.7); }
+    .btn:active { filter: brightness(0.85); }
+    @keyframes pulse { from { transform: translate(-50%, -50%) scale(1); } to { transform: translate(-50%, -50%) scale(1.05); } }
+    .pulse { animation: pulse 0.8s ease-in-out infinite alternate; }
+
+    /* Title */
+    /* Title art (claymation set) is pinned to the top at full width (no stretching);
+       on taller screens the felt-road colour continues below it. */
+    #title { background: #66514e url('scifly/Title.jpg') center top / 100% auto no-repeat; }
+    /* Logo set in a real font, styled like a chunky clay/cardboard cut-out */
+    #logo { position: absolute; left: 0; right: 0; top: 4.5%; text-align: center; font-family: 'Lilita One', 'Arial Black', sans-serif;
+      color: #fff3d6; line-height: 0.92; transform: rotate(-3deg); animation: float 1.6s ease-in-out infinite alternate; }
+    #logo span { display: block; --o: 0px; text-shadow: 0 2px 0 #5a3a22, 0 4px 0 #5a3a22, 0 6px 0 #4a2e1a, 0 10px 14px rgba(0,0,0,0.35);
+      -webkit-text-stroke: 2px #4a2e1a; }
+    #logo .l1 { font-size: min(24vw, 114px); color: #7ee6a8; letter-spacing: 3px; }
+    #logo .l2 { font-size: min(15.5vw, 74px); letter-spacing: 1px; }
+    @keyframes float { from { transform: rotate(-3deg) translateY(0); } to { transform: rotate(-3deg) translateY(-5px); } }
+
+    /* HUD */
+    #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+    #hudBar { position: absolute; top: 0; left: 0; right: 0; height: 50px; background: rgba(0,0,0,0.6); }
+    .hud-text { position: absolute; font-family: Arial, sans-serif; --o:1px; }
+    #distance { left: 16px; top: 6px; font-size: 14px; color: #d4a574; }
+    #lives { left: 50%; transform: translateX(-50%); top: 4px; font-size: 18px; color: #ffff00; letter-spacing: 3px; }
+    #score { right: 16px; top: 6px; font-size: 14px; color: #fff; }
+    #level { left: 50%; transform: translateX(-50%); top: 28px; font: 16px 'Lilita One', 'Arial Black', Arial; color: #ff6b35; --o:1.5px; }
+    #pauseBtn { position: absolute; right: 12px; top: 22px; font-size: 22px; background: none; border: 0; color: #fff; cursor: pointer; pointer-events: auto; }
+    #toast { top: 70px; font-size: 20px; color: #ffdd00; opacity: 0; }
+    #toast.show { animation: toast 0.9s ease-out forwards; }
+    @keyframes toast { from { opacity: 1; top: 70px; } to { opacity: 0; top: 56px; } }
+    #levelUp { top: 35%; font-size: 48px; color: #ff6b35; --o:4px; opacity: 0; }
+    #levelUp.show { animation: levelUp 1.5s forwards; }
+    @keyframes levelUp {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.3); }
+      27% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      67% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, calc(-50% - 40px)) scale(1); }
+    }
+    #flash { position: absolute; inset: 0; background: #ff0000; opacity: 0; pointer-events: none; z-index: 11; }
+    #flash.show { animation: flash 0.2s ease-out; }
+    @keyframes flash { from { opacity: 0.45; } to { opacity: 0; } }
+
+    #pause { background: rgba(0,0,0,0.7); z-index: 30; cursor: pointer; }
+
+    /* Round 1: charge meter, power-ups, speed lines, hints */
+    #chargeBar { position: absolute; top: 50px; left: 0; right: 0; height: 6px; background: rgba(0,0,0,0.55); }
+    #chargeFill { height: 100%; width: 0; background: linear-gradient(90deg, #ffb300, #ffe14d, #fff6b0); box-shadow: 0 0 8px #ffe14d; transition: width 0.15s; }
+    #chargeFill.od { background: linear-gradient(90deg, #2fb8ff, #c9f3ff); box-shadow: 0 0 12px #59d8ff; animation: odPulse 0.2s infinite alternate; }
+    @keyframes odPulse { from { opacity: 0.7; } to { opacity: 1; } }
+    #powers { position: absolute; top: 62px; left: 10px; display: flex; gap: 6px; }
+    .pw { font: 12px 'Lilita One', 'Arial Black', Arial; padding: 3px 8px; border-radius: 10px; background: rgba(0,0,0,0.55); border: 1.5px solid; color: #fff; --o: 1px; }
+    #powerToast { top: 27%; font-size: 34px; color: #59d8ff; --o: 4px; opacity: 0; }
+    #powerToast.show { animation: levelUp 1.4s forwards; }
+    #hint { top: 40%; font-size: 15px; line-height: 1.6; color: #fff; --o: 2px; opacity: 0; }
+    #hint.show { animation: hint 4.5s forwards; }
+    @keyframes hint { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+    #speedLines {
+      position: absolute; inset: -15%; pointer-events: none; z-index: 9; opacity: 0;
+      background: repeating-conic-gradient(from 0deg at 50% 45%, transparent 0deg 5deg, rgba(255,255,255,0.6) 5.4deg 5.8deg, transparent 6.2deg 11deg);
+      -webkit-mask-image: radial-gradient(ellipse at 50% 45%, transparent 30%, #000 72%);
+      mask-image: radial-gradient(ellipse at 50% 45%, transparent 30%, #000 72%);
+      animation: lines 0.1s steps(2) infinite;
+    }
+    #speedLines.od { filter: drop-shadow(0 0 2px #59d8ff) hue-rotate(0deg); background: repeating-conic-gradient(from 0deg at 50% 45%, transparent 0deg 4deg, rgba(150,230,255,0.75) 4.4deg 4.9deg, transparent 5.3deg 9deg); }
+    @keyframes lines { from { transform: rotate(0deg); } to { transform: rotate(3deg); } }
+    .mute { position: absolute; background: none; border: 0; color: #fff; cursor: pointer; pointer-events: auto; font-size: 18px; }
+
+    /* Game over */
+    #gameover { background: #775c5a url('scifly/GameOver.jpg') center top / 100% auto no-repeat; }
+    #gameover::before { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,0.08); }
+    #goTitle { top: 6.5%; font-size: 40px; color: #ff4444; --o:3px; }
+    #goTitle.pop { animation: pop 0.5s cubic-bezier(.34,1.56,.64,1) both; }
+    @keyframes pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.5); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+    #scoreBox {
+      position: absolute; left: 12%; width: 76%; top: 11%; height: 21%;
+      background: rgba(26,10,46,0.85); border: 2px solid rgba(255,221,0,0.6); border-radius: 16px;
+    }
+    #scoreBox .label { color: #aaa; font-size: 14px; }
+    #scoreBox hr { position: absolute; left: 12%; right: 12%; top: 52%; border: 0; border-top: 1px solid rgba(255,255,255,0.25); }
+    @keyframes badge { from { transform: translate(-50%, -50%) scale(1); } to { transform: translate(-50%, -50%) scale(1.1); } }
+    #newBest { color: #ffdd00; font-size: 14px; --o:1.5px; animation: badge 0.5s ease-in-out infinite alternate; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="hud" class="hidden">
+      <div id="hudBar"></div>
+      <div id="distance" class="hud-text">0.00 mi</div>
+      <div id="lives" class="hud-text"></div>
+      <div id="score" class="hud-text">0</div>
+      <div id="level" class="hud-text">LEVEL 1</div>
+      <button id="pauseBtn" aria-label="Pause">&#9208;</button>
+      <button id="muteBtn" class="mute" style="right:46px;top:20px" aria-label="Mute">&#128266;</button>
+      <div id="chargeBar"><div id="chargeFill"></div></div>
+      <div id="powers"></div>
+      <div id="powerToast" class="abs stroke"></div>
+      <div id="hint" class="abs stroke"></div>
+      <div id="toast" class="abs stroke">+100 CLOSE CALL</div>
+      <div id="levelUp" class="abs stroke"></div>
+    </div>
+    <div id="flash"></div>
+    <div id="speedLines"></div>
+
+    <div id="pause" class="screen hidden">
+      <div class="abs stroke" style="top:38%;font-size:48px;--o:3px">PAUSED</div>
+      <div class="abs" style="top:47%;font:14px Arial;color:#ccc">Tap anywhere or press P to resume</div>
+    </div>
+
+    <div id="title" class="screen">
+      <div id="logo" aria-label="Sci-Fly Skedaddle"><span class="l1">SCI-FLY</span><span class="l2">SKEDADDLE</span></div>
+      <div id="titleBest" class="abs stroke" style="top:86.5%;font-size:17px;--o:1.5px"></div>
+      <button id="startBtn" class="btn green pulse" style="top:93%;width:min(55%,220px)">START</button>
+      <button id="muteBtnTitle" class="mute" style="right:12px;top:12px;font-size:22px" aria-label="Mute">&#128266;</button>
+    </div>
+
+    <div id="gameover" class="screen hidden">
+      <div id="goTitle" class="abs">GAME OVER</div>
+      <div id="scoreBox">
+        <div class="abs label" style="top:16%">SCORE</div>
+        <div id="goScore" class="abs stroke" style="top:34%;font-size:32px">0</div>
+        <hr />
+        <div class="abs label" style="top:62%;font-size:12px">HIGH SCORE</div>
+        <div id="goBest" class="abs stroke" style="top:77%;font-size:21px;color:#ffdd00;--o:1.5px">0</div>
+        <div id="newBest" class="abs hidden" style="top:100%">NEW HIGH SCORE!</div>
+      </div>
+      <div id="goLevel" class="abs stroke" style="top:calc(32% + 22px);left:30%;font-size:16px;color:#ff6b35;--o:1.5px"></div>
+      <div id="goDistance" class="abs stroke" style="top:calc(32% + 22px);left:70%;font-size:16px;color:#d4a574;--o:1.5px"></div>
+      <button id="retryBtn" class="btn green" style="top:93.5%;left:33%;width:54%;font-size:21px">TRY AGAIN</button>
+      <button id="menuBtn" class="btn slate" style="top:93.5%;left:79%;width:32%;font-size:18px">MENU</button>
+    </div>
+  </div>
+  <script type="module" src="/src/three/main.ts"></script>
+</body>
+</html>

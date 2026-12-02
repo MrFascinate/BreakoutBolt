@@ -1,4 +1,9 @@
-const STORAGE_KEY = 'breakout-bolt-highscore';
+let STORAGE_KEY = 'breakout-bolt-highscore';
+
+/** Each game keeps its own high score. Call before the first read. */
+export function setHighScoreKey(key: string): void {
+  STORAGE_KEY = key;
+}
 
 export function getHighScore(): number {
   try {
